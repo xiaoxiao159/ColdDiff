@@ -937,6 +937,9 @@ class Diffusion(object):
         config = self.config
         img_id = len(glob.glob(f"{self.args.image_folder}/*"))
         print(f"starting from image {img_id}")
+        # Same layout as sg_test: <exp|result_dir>/<ckpt>/<case>/<slice>_*.png
+        result_dir = os.path.expanduser(self.args.result_dir or self.args.exp)
+        print('Sample results will be saved to {}'.format(result_dir))
 
 
         if self.args.dataset=='LDFDCT':
@@ -982,8 +985,10 @@ class Diffusion(object):
                     x_img = sample['LD'].to(self.device)
                     x_gt = sample['FD'].to(self.device)
                     case_name = sample['case_name']
+                    case_dir = sample.get('case_dir') or [''] * n
 
                     time_start = time.time()
+                    x_stage1 = None
                     if self.args.visualize and self.is_cold_diffusion and self.visualize_count < self.args.visualize_num_images:
                         from functions.visualization import visualize_cold_diffusion
                         vis_base_dir = os.path.join(self.args.exp, "visualizations", self.args.doc)
@@ -995,13 +1000,16 @@ class Diffusion(object):
                         )
                         self.visualize_count += 1
                     else:
-                        x = self.sg_sample_image(x_init, x_img, model)
+                        x, x_stage1 = self.sg_sample_image(x_init, x_img, model)
                     time_end = time.time()
 
                     x = inverse_data_transform(config, x)
                     x_gt = inverse_data_transform(config, x_gt)
+                    if x_stage1 is not None:
+                        x_stage1 = inverse_data_transform(config, x_stage1)
                     x_tensor = x
                     x_gt_tensor = x_gt
+                    x_direct_tensor = x_stage1
                     x_gt = x_gt.squeeze(1).float().cpu().numpy()
                     x_gt = x_gt * 255
                     x = x.squeeze(1).float().cpu().numpy()
@@ -1028,13 +1036,38 @@ class Diffusion(object):
                     logging.info('Case {}: PSNR {}, SSIM {}, time {}'.format(case_name[0], PSNR_print, SSIM_print, case_time))
 
                     for i in range(0, n):
-                        # image:(0-1)
-                        tvu.save_image(
-                            x_tensor[i], os.path.join(self.args.image_folder, "{}_{}_pt.png".format(self.ckpt_idx, img_id))
-                        )
-                        tvu.save_image(
-                            x_gt_tensor[i], os.path.join(self.args.image_folder, "{}_{}_gt.png".format(self.ckpt_idx, img_id))
-                        )
+                        # image:(0-1). Cold Diffusion two-stage writes two trees,
+                        # both carrying GT so metrics.py can score either one:
+                        #   <result_dir>/<ckpt>/direct/<case>/<slice>_{pt,gt}.png  (stage 1 only)
+                        #   <result_dir>/<ckpt>/recon/<case>/<slice>_{pt,gt}.png   (stage 1 + 2)
+                        # Non-cold sampling keeps the original layout:
+                        #   <result_dir>/<ckpt>/<case>/<slice>_{pt,gt}.png
+                        if x_direct_tensor is not None:
+                            direct_dir = os.path.join(result_dir, str(self.ckpt_idx), "direct", case_dir[i])
+                            recon_dir = os.path.join(result_dir, str(self.ckpt_idx), "recon", case_dir[i])
+                            os.makedirs(direct_dir, exist_ok=True)
+                            os.makedirs(recon_dir, exist_ok=True)
+                            tvu.save_image(
+                                x_direct_tensor[i], os.path.join(direct_dir, "{}_pt.png".format(case_name[i]))
+                            )
+                            tvu.save_image(
+                                x_gt_tensor[i], os.path.join(direct_dir, "{}_gt.png".format(case_name[i]))
+                            )
+                            tvu.save_image(
+                                x_tensor[i], os.path.join(recon_dir, "{}_pt.png".format(case_name[i]))
+                            )
+                            tvu.save_image(
+                                x_gt_tensor[i], os.path.join(recon_dir, "{}_gt.png".format(case_name[i]))
+                            )
+                        else:
+                            out_dir = os.path.join(result_dir, str(self.ckpt_idx), case_dir[i])
+                            os.makedirs(out_dir, exist_ok=True)
+                            tvu.save_image(
+                                x_tensor[i], os.path.join(out_dir, "{}_pt.png".format(case_name[i]))
+                            )
+                            tvu.save_image(
+                                x_gt_tensor[i], os.path.join(out_dir, "{}_gt.png".format(case_name[i]))
+                            )
                         img_id += 1
             except KeyboardInterrupt:
                 logging.info("Sampling interrupted by user (KeyboardInterrupt). "
@@ -1126,8 +1159,11 @@ class Diffusion(object):
                     use_residual_map=self.cold_use_residual_map,
                     r_sigma=self.cold_r_sigma,
                 )
-            # Always return the final denoised result (equiv to last=True for DDPM)
-            return denoised
+            # Always return the final denoised result (equiv to last=True for DDPM).
+            # Also return the final stage-1 (coarse) prediction so callers can save
+            # both: stage1 = "direct" output, denoised (stage1+stage2) = "recon".
+            stage1 = x0_preds[-1] if x0_preds else denoised
+            return denoised, stage1
 
         elif self.args.sample_type == "generalized":
             if self.args.scheduler_type == 'uniform':
@@ -1165,7 +1201,8 @@ class Diffusion(object):
             raise NotImplementedError
         if last:
             x = x[0][-1]
-        return x
+        # Non-cold sample types have no separate stage-1 output.
+        return x, None
 
 
     def test(self):
@@ -1247,12 +1284,15 @@ class Diffusion(object):
                 case_dir = sample['case_dir']
                 slice_name = sample['case_name']
 
-                x = self.sg_sample_image(x_init, x_img, model)
+                x, x_stage1 = self.sg_sample_image(x_init, x_img, model)
+                if x_stage1 is not None:
+                    x_stage1 = inverse_data_transform(config, x_stage1)
 
                 x = inverse_data_transform(config, x)
                 x_gt = inverse_data_transform(config, x_gt)
                 x_tensor = x
                 x_gt_tensor = x_gt
+                x_direct_tensor = x_stage1
                 x_gt = x_gt.squeeze(1).float().cpu().numpy()
                 x_gt = x_gt * 255
                 x = x.squeeze(1).float().cpu().numpy()
@@ -1264,10 +1304,25 @@ class Diffusion(object):
                     psnr_list.append(psnr_temp)
                     ssim_list.append(ssim_temp)
 
-                    out_dir = os.path.join(result_dir, str(self.ckpt_idx), case_dir[i])
-                    os.makedirs(out_dir, exist_ok=True)
-                    tvu.save_image(x_gt_tensor[i], os.path.join(out_dir, "{}_fd.png".format(slice_name[i])))
-                    tvu.save_image(x_tensor[i], os.path.join(out_dir, "{}_pg.png".format(slice_name[i])))
+                    # Cold Diffusion two-stage writes two trees only (the original
+                    # <ckpt>/<case>/ tree is redundant: recon == its prediction):
+                    #   <result_dir>/<ckpt>/direct/<case>/<slice>_{pt,gt}.png  (stage 1 only)
+                    #   <result_dir>/<ckpt>/recon/<case>/<slice>_{pt,gt}.png   (stage 1 + 2)
+                    # Same _pt/_gt naming as sg_sample_fid so metrics.py pairs them.
+                    if x_direct_tensor is not None:
+                        direct_dir = os.path.join(result_dir, str(self.ckpt_idx), "direct", case_dir[i])
+                        recon_dir = os.path.join(result_dir, str(self.ckpt_idx), "recon", case_dir[i])
+                        os.makedirs(direct_dir, exist_ok=True)
+                        os.makedirs(recon_dir, exist_ok=True)
+                        tvu.save_image(x_direct_tensor[i], os.path.join(direct_dir, "{}_pt.png".format(slice_name[i])))
+                        tvu.save_image(x_gt_tensor[i], os.path.join(direct_dir, "{}_gt.png".format(slice_name[i])))
+                        tvu.save_image(x_tensor[i], os.path.join(recon_dir, "{}_pt.png".format(slice_name[i])))
+                        tvu.save_image(x_gt_tensor[i], os.path.join(recon_dir, "{}_gt.png".format(slice_name[i])))
+                    else:
+                        out_dir = os.path.join(result_dir, str(self.ckpt_idx), case_dir[i])
+                        os.makedirs(out_dir, exist_ok=True)
+                        tvu.save_image(x_gt_tensor[i], os.path.join(out_dir, "{}_fd.png".format(slice_name[i])))
+                        tvu.save_image(x_tensor[i], os.path.join(out_dir, "{}_pg.png".format(slice_name[i])))
 
             processed = len(psnr_list)
             avg_psnr = sum(psnr_list) / processed if processed else 0.0

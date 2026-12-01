@@ -162,7 +162,8 @@ def to_gray(img):
 def collect_pairs(img_dir, prefix=None):
     """遍历 img_dir (含子目录), 将 <stem>_pt.png 与 <stem>_gt.png 按同路径配对.
 
-    prefix 不为 None 时, 只保留 stem 以该前缀开头的图像对 (如 '600000').
+    prefix 不为 None 时, 只保留 key (相对路径/stem) 以该前缀开头的图像对
+    (如 '000/' 只评估病例 000).
 
     返回 [(key, pt_path, gt_path), ...], key 为 '相对路径/stem' (不含后缀).
     """
@@ -193,11 +194,11 @@ def collect_pairs(img_dir, prefix=None):
 
 def main():
     ap = argparse.ArgumentParser(description='_pt vs _gt 指标评估')
-    default_dir = '/home/zd/baseline/LoDoPaB_BC/image_samples/LoDoPaB/images_fid'
+    default_dir = '/home/zd/baseline/LoDoPaB_1_0.6/600000/recon'
     ap.add_argument('-d', '--dir', default=default_dir, help='图像目录')
     ap.add_argument('--csv', default=None, help='输出 csv 路径')
     ap.add_argument('--prefix', default=None,
-                    help='只评估文件名以该前缀开头的图像对 (如 600000)')
+                    help='只评估 key (相对路径/stem) 以该前缀开头的图像对 (如 000/ 表示只评估病例 000)')
     args = ap.parse_args()
 
     img_dir = os.path.abspath(args.dir)
@@ -262,3 +263,5 @@ def main():
 
 if __name__ == '__main__':
     main()
+
+

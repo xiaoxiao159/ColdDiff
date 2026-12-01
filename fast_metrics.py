@@ -6,7 +6,8 @@ metrics.py 的加速版: 结果与逐对计算一致, 仅并行化.
 - LPIPS: GPU 批量前向 (同一模型, 仅浮点精度差异)
 
 用法:
-    python fast_metrics.py --prefix 600000 --csv out.csv
+    python fast_metrics.py --csv out.csv
+    python fast_metrics.py --prefix 000/ --csv out.csv   # 只评估病例 000
 """
 import argparse
 import csv
@@ -104,11 +105,12 @@ def batch_lpips(pairs, device=None, batch=64):
 
 def main():
     ap = argparse.ArgumentParser()
-    default_dir = '/home/zd/baseline/LoDoPaB_BC/image_samples/LoDoPaB/images_fid'
+    default_dir = '/home/zd/baseline/LoDoPaB_AC/600000'
     ap.add_argument('-d', '--dir', default=default_dir)
     ap.add_argument('--csv', default=None)
     ap.add_argument('--prefix', default=None)
-    ap.add_argument('--workers', type=int, default=32)
+    ap.add_argument('--workers', type=int, default=48)
+    ap.add_argument('--batch', type=int, default=64)
     ap.add_argument('--resume', action='store_true',
                     help='从 CPU 指标 checkpoint 续算 (跳过 CPU 阶段)')
     args = ap.parse_args()
@@ -141,7 +143,7 @@ def main():
         print('CPU 指标已 checkpoint 至 %s' % ckpt, flush=True)
 
     # ---- GPU LPIPS 批量 ----
-    lp = batch_lpips(pairs)
+    lp = batch_lpips(pairs, batch=args.batch)
 
     rows = []
     for key, _, _ in pairs:

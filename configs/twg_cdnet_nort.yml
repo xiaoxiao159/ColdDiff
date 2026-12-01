@@ -75,15 +75,15 @@ training:
 
 sampling:
     batch_size: 4
-    ckpt_id: [300000]
+    ckpt_id: [600000]
     last_only: True
 
 sampling_inter:
-    batch_size: 32
+    batch_size: 4
     last_only: True
 
 sampling_fid:
-    batch_size: 8
+    batch_size: 4
     last_only: True
 
 optim:

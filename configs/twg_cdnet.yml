@@ -49,9 +49,9 @@ cold_diffusion:
     alpha_schedule: linear
     cmpd_s: 0.008            # cosine offset, used only by cosine/cmpd
     sigmoid_k: 10.0          # sigmoid steepness, used only by sigmoid
-    num_timesteps: 10
-    stage1_weight: 0.4
-    stage2_weight: 0.6
+    num_timesteps: 1
+    stage1_weight: 0.6
+    stage2_weight: 0.4
     predict_target: "x0"
     # ---- Stage-2 residual guidance switches (ablation) ----
     # use_residual_map: stage 2 gets r_t = tanh(stage-1 error / r_sigma) as a
@@ -74,16 +74,16 @@ training:
     validation_freq: 10000
 
 sampling:
-    batch_size: 4
+    batch_size: 16
     ckpt_id: [600000]
     last_only: True
 
 sampling_inter:
-    batch_size: 32
+    batch_size: 16
     last_only: True
 
 sampling_fid:
-    batch_size: 8
+    batch_size: 16
     last_only: True
 
 optim:

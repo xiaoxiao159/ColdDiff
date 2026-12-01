@@ -1,10 +1,6 @@
 # 实验输出目录(ckpt / tensorboard / 测试结果,体积大)
-LoDoPaB_A/
-LoDoPaB_AC/
-LoDoPaB_base/
-LoDoPaB_BC/
-LoDoPaB_C/
-LoDoPaB_10/
+# 所有以 LoDoPaB_ 开头的实验目录,如 LoDoPaB_1_0.6/、LoDoPaB_ABC/、LoDoPaB_AC/
+LoDoPaB_*/
 others/
 visualizations/
 
@@ -13,7 +9,15 @@ logs/
 tensorboard/
 image_samples/
 *.pth
+*.pt
+*.ckpt
 *.pkl
+*.bin
+*.safetensors
+*.onnx
+*.npy
+*.npz
+*.log
 
 # Python
 __pycache__/
